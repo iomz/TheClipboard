@@ -84,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             && updaterController.updater.canCheckForUpdates
             && about?.target === self
             && about?.action == #selector(showAbout)
+            && statusItem.menu?.items.contains { $0.action == #selector(showAbout) && $0.target === self } == true
             && information.version == Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
             && information.build == Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
             && updaterController.updater.automaticallyChecksForUpdates == UserDefaults.standard.bool(forKey: "SUEnableAutomaticChecks")
@@ -193,6 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         menu.addItem(NSMenuItem(title: "Open History Manager…", action: #selector(openHistoryManager), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Clipboard Representation Report…", action: #selector(showClipboardReport), keyEquivalent: ""))
         menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "About The Clipboard", action: #selector(showAbout), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Quit The Clipboard", action: #selector(quit), keyEquivalent: "q"))
         menu.items.forEach { $0.target = self }
         menu.insertItem(updateMenuItem(), at: menu.items.count - 1)
@@ -303,6 +305,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     @objc private func showAbout() {
         var options = AboutInformation().panelOptions
         if let image = iconController.image { options[.applicationIcon] = image }
+        // The status menu opens this while another app is active.
+        NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(options: options)
     }
 
