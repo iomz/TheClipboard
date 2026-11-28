@@ -267,7 +267,36 @@ private final class FailingStore: ClipboardEntryStore {
         try PropertyListSerialization.data(fromPropertyList: legacy, format: .binary, options: 0).write(to: legacyURL)
         let legacyStore = try FileEntryStore(root: root)
         precondition(legacyStore.loadAll().first { $0.id == fixtures[0].id }!.lastUsedAt == nil)
+
+        // Opening the Manager starts at the newest clip even when an earlier
+        // selection drifted down a long, scrolled list. Search text is kept.
+        let longHistory = ClipboardLibrary(store: FailingStore())
+        func captureText(_ index: Int) throws {
+            let text = "long \(index)"
+            try longHistory.capture(ClipboardEntry(capturedAt: Date(timeIntervalSince1970: Double(1000 + index)), sourceApplication: .init(displayName: "Fixture"), pasteboardItems: [.init(ordinal: 0, representations: [.init(typeIdentifier: "public.utf8-plain-text", data: Data(text.utf8))])], plainText: text))
+        }
+        for index in 0..<40 { try captureText(index) }
+        let longManager = HistoryManagerWindowController(history: longHistory, capture: PasteboardCapture(history: longHistory, pasteboard: board), onFeedback: { _ in }, onWindowVisibilityChanged: { _ in })
+        let longViews = descendants(longManager.window!.contentView!)
+        let longTable = longViews.compactMap { $0 as? NSTableView }.first!
+        let longSearch = longViews.compactMap { $0 as? NSSearchField }.first!
+        let longClip = longTable.enclosingScrollView!.contentView
+        longManager.window!.contentView!.layoutSubtreeIfNeeded()
+        longTable.selectRowIndexes(IndexSet(integer: 20), byExtendingSelection: false)
+        _ = longManager.perform(NSSelectorFromString("selectionChanged"))
+        longTable.scrollRowToVisible(20)
+        for index in 40..<45 { try captureText(index) }
+        precondition(longTable.selectedRow == 25 && longClip.bounds.minY > 0, "Fixture did not reproduce a drifted, scrolled selection")
+        _ = longManager.perform(NSSelectorFromString("resetToTop"))
+        precondition(longTable.selectedRow == 0 && longClip.bounds.minY == 0, "Manager did not open at the top: row \(longTable.selectedRow), clip \(longClip.bounds)")
+        longSearch.stringValue = "long 3"
+        longManager.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        longTable.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: false)
+        _ = longManager.perform(NSSelectorFromString("resetToTop"))
+        precondition(longSearch.stringValue == "long 3" && longTable.selectedRow == 0, "Reset dropped search or kept selection")
+        precondition(!longManager.window!.isVisible)
+
         precondition(!manager.window!.isVisible && !picker.panel.isVisible)
-        print("Manager/reuse checks passed: stable divider across TXT/RTF/HTML/image, favorites/resizes/drag; equal star spacing; Manager copy/plain and Picker dispatch promotion; repeated reuse, IDs/capture/payload preservation, filters/selection/navigation, relaunch, monitor dedup, six paste failures with failure feedback and one permission prompt, and storage rollback.")
+        print("Manager/reuse checks passed: stable divider across TXT/RTF/HTML/image, favorites/resizes/drag; equal star spacing; Manager copy/plain and Picker dispatch promotion; repeated reuse, IDs/capture/payload preservation, filters/selection/navigation, top-of-list opening, relaunch, monitor dedup, six paste failures with failure feedback and one permission prompt, and storage rollback.")
     }
 }
