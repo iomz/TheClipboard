@@ -3,6 +3,15 @@
     <channel>
         <title>The Clipboard</title>
         <item>
+            <title>0.7.0</title>
+            <pubDate>Sat, 28 Nov 2026 23:35:23 +0900</pubDate>
+            <sparkle:version>9</sparkle:version>
+            <sparkle:shortVersionString>0.7.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/iomz/TheClipboard/releases/download/v0.7.0/TheClipboard-0.7.0-arm64.dmg" length="7374151" type="application/octet-stream" sparkle:edSignature="S33VlkAC28y8hOIm9fe+t+e8Q5GaGPskS/F0bvx7nRi3ydHVOBXAGbsksqm+Hsgl7Wx8rpjGy0OCeLj6Wz5DBA=="></enclosure>
+        </item>
+        <item>
             <title>0.6.0</title>
             <pubDate>Tue, 13 Oct 2026 19:32:28 +0900</pubDate>
             <sparkle:version>8</sparkle:version>
