@@ -6,8 +6,10 @@ import Foundation
 import OSLog
 import Sparkle
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, SPUUpdaterDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation, SPUUpdaterDelegate {
     private static let updateLogger = Logger(subsystem: "com.iomz.TheClipboard", category: "Updates")
+    private static let statusImage = NSImage(systemSymbolName: "clipboard", accessibilityDescription: "The Clipboard")
+    private static let failureStatusImage = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "The Clipboard: action failed")
     private var statusItem: NSStatusItem!
     private var store: FileEntryStore!
     private var history: ClipboardLibrary!
@@ -18,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var favoritePickerHotkey: GlobalHotkey?
     private var plainTextPasteHotkey: GlobalHotkey?
     private var feedbackTimer: Timer?
+    private var pastePermissionItems: [NSMenuItem] = []
+    private var isShowingPastePermissionAlert = false
     private var updaterController: SPUStandardUpdaterController!
     private var iconController: ApplicationIconController!
 
@@ -118,11 +122,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             configureMainMenu()
             picker = PickerWindowController(history: history, capture: capture, onOpenHistoryManager: { [weak self] in
                 self?.historyManager.showManager(focusSearch: true)
-            }) { [weak self] message in
-                self?.showFeedback(message)
+            }, onPastePermissionNeeded: { [weak self] in
+                self?.showPastePermissionAlert()
+            }) { [weak self] feedback in
+                self?.showFeedback(feedback)
             }
-            historyManager = HistoryManagerWindowController(history: history, capture: capture) { [weak self] message in
-                self?.showFeedback(message)
+            historyManager = HistoryManagerWindowController(history: history, capture: capture) { [weak self] feedback in
+                self?.showFeedback(feedback)
             } onWindowVisibilityChanged: { [weak self] managerIsOpen in
                 self?.setManagerActivationPolicy(managerIsOpen)
             }
@@ -171,9 +177,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     private func configureStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "clipboard", accessibilityDescription: "The Clipboard")
+        statusItem.button?.image = Self.statusImage
         statusItem.button?.toolTip = "The Clipboard · ⌥⌘V"
         let menu = NSMenu()
+        menu.delegate = self
+        let allowPasting = NSMenuItem(title: "Allow Automatic Pasting…", action: #selector(openPastePermissionSettings), keyEquivalent: "")
+        allowPasting.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+        allowPasting.toolTip = "Open \(PastePermission.settingsLocation())"
+        let allowPastingSeparator = NSMenuItem.separator()
+        pastePermissionItems = [allowPasting, allowPastingSeparator]
+        menu.addItem(allowPasting)
+        menu.addItem(allowPastingSeparator)
         menu.addItem(NSMenuItem(title: "Open Fast Picker…", action: #selector(openPicker), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Open Favorite Picker…", action: #selector(openFavoritePicker), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Open History Manager…", action: #selector(openHistoryManager), keyEquivalent: ""))
@@ -184,6 +198,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         menu.insertItem(updateMenuItem(), at: menu.items.count - 1)
         menu.insertItem(automaticChecksMenuItem(), at: menu.items.count - 1)
         statusItem.menu = menu
+    }
+
+    // Preflight only: opening the menu never requests access or changes TCC.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === statusItem.menu else { return }
+        let granted = PastePermission.isGranted
+        pastePermissionItems.forEach { $0.isHidden = granted }
+    }
+
+    @objc private func openPastePermissionSettings() {
+        PastePermission.openSettings()
+    }
+
+    private func showPastePermissionAlert() {
+        guard !isShowingPastePermissionAlert else { return }
+        isShowingPastePermissionAlert = true
+        defer { isShowingPastePermissionAlert = false }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "The Clipboard needs permission to paste"
+        alert.informativeText = "The clip is on the clipboard, so you can press ⌘V now. To paste automatically, turn on The Clipboard in \(PastePermission.settingsLocation())."
+        alert.addButton(withTitle: "Open System Settings")
+        alert.addButton(withTitle: "Not Now")
+        if alert.runModal() == .alertFirstButtonReturn {
+            PastePermission.openSettings()
+        }
     }
 
     private func configureMainMenu() {
@@ -279,14 +320,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         guard PasteboardRestorer.restorePlainText(text) else { return }
         capture.noteOwnWrite()
         guard PasteCommand.ensureEventPostingAccess() else {
-            showFeedback("Plain text restored. Paste manually with ⌘V.")
+            showFeedback(.failure("Plain text restored. Allow The Clipboard in \(PastePermission.settingsLocation()), then try again."))
+            showPastePermissionAlert()
             return
         }
 
         let destinationPID = destination.processIdentifier
         let alreadyFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == destinationPID
         guard alreadyFrontmost || destination.activate(options: []) else {
-            showFeedback("Plain text restored. Destination did not activate; paste manually with ⌘V.")
+            showFeedback(.failure("Plain text restored. Destination did not activate; paste manually with ⌘V."))
             return
         }
         waitForDestinationAndPost(destination, attemptsRemaining: 60)
@@ -295,16 +337,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private func waitForDestinationAndPost(_ destination: NSRunningApplication, attemptsRemaining: Int) {
         let destinationPID = destination.processIdentifier
         guard !destination.isTerminated else {
-            showFeedback("Plain text restored. Paste manually with ⌘V.")
+            showFeedback(.failure("Plain text restored. Paste manually with ⌘V."))
             return
         }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier != destinationPID else {
             if PasteCommand.post(to: destinationPID) { return }
-            showFeedback("Plain text restored. Paste manually with ⌘V.")
+            showFeedback(.failure("Plain text restored. Paste manually with ⌘V."))
             return
         }
         guard attemptsRemaining > 0 else {
-            showFeedback("Plain text restored. Destination did not activate; paste manually with ⌘V.")
+            showFeedback(.failure("Plain text restored. Destination did not activate; paste manually with ⌘V."))
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { [weak self] in
@@ -340,11 +382,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         iconController?.scheduleReapplication()
     }
 
-    private func showFeedback(_ message: String) {
-        statusItem.button?.title = "✓"
-        statusItem.button?.toolTip = message
+    private func showFeedback(_ feedback: UserFeedback) {
+        switch feedback.kind {
+        case .success:
+            statusItem.button?.image = Self.statusImage
+            statusItem.button?.title = "✓"
+        case .failure:
+            statusItem.button?.image = Self.failureStatusImage
+            statusItem.button?.title = ""
+        }
+        statusItem.button?.toolTip = feedback.message
         feedbackTimer?.invalidate()
         feedbackTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: false) { [weak self] _ in
+            self?.statusItem.button?.image = Self.statusImage
             self?.statusItem.button?.title = ""
             self?.statusItem.button?.toolTip = "The Clipboard · ⌥⌘V"
         }

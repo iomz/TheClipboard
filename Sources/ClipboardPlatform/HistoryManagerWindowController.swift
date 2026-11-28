@@ -7,7 +7,7 @@ import Foundation
 public final class HistoryManagerWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     private let history: ClipboardLibrary
     private let capture: PasteboardCapture
-    private let onFeedback: (String) -> Void
+    private let onFeedback: (UserFeedback) -> Void
     private let onWindowVisibilityChanged: (Bool) -> Void
     private let searchField = NSSearchField()
     private let scopeControl = NSSegmentedControl(labels: ["All", "Favorites"], trackingMode: .selectOne, target: nil, action: nil)
@@ -41,7 +41,7 @@ public final class HistoryManagerWindowController: NSWindowController, NSWindowD
     public init(
         history: ClipboardLibrary,
         capture: PasteboardCapture,
-        onFeedback: @escaping (String) -> Void,
+        onFeedback: @escaping (UserFeedback) -> Void,
         onWindowVisibilityChanged: @escaping (Bool) -> Void
     ) {
         self.history = history
@@ -412,7 +412,7 @@ public final class HistoryManagerWindowController: NSWindowController, NSWindowD
     @objc private func toggleFavorite() {
         guard let entry = selectedEntry else { return }
         do { try history.setFavorite(!entry.isFavorite, for: entry.id) }
-        catch { onFeedback("Could not update favorite") }
+        catch { onFeedback(.failure("Could not update favorite")) }
     }
 
     /// Row star acts on its own row's entry, independent of the selection.
@@ -421,7 +421,7 @@ public final class HistoryManagerWindowController: NSWindowController, NSWindowD
         guard entries.indices.contains(row) else { return }
         let entry = entries[row]
         do { try history.setFavorite(!entry.isFavorite, for: entry.id) }
-        catch { onFeedback("Could not update favorite") }
+        catch { onFeedback(.failure("Could not update favorite")) }
     }
 
     @objc private func copyRich() { copy(plainTextOnly: false) }
@@ -430,19 +430,19 @@ public final class HistoryManagerWindowController: NSWindowController, NSWindowD
     private func copy(plainTextOnly: Bool) {
         guard let entry = selectedEntry else { return }
         guard capture.restore(entry, plainTextOnly: plainTextOnly) else {
-            onFeedback("Could not restore clipboard representation")
+            onFeedback(.failure("Could not restore clipboard representation"))
             return
         }
         do { try history.recordReuse(of: entry.id) }
-        catch { onFeedback("Copied to clipboard, but could not save history order"); return }
-        onFeedback("Copied to clipboard")
+        catch { onFeedback(.failure("Copied to clipboard, but could not save history order")); return }
+        onFeedback(.success("Copied to clipboard"))
     }
 
     @objc private func deleteSelected() {
         guard let entry = selectedEntry else { return }
         rowAfterDeletion = tableView.selectedRow >= 0 ? tableView.selectedRow : nil
         do { try history.remove(id: entry.id) }
-        catch { rowAfterDeletion = nil; onFeedback("Could not delete history item") }
+        catch { rowAfterDeletion = nil; onFeedback(.failure("Could not delete history item")) }
     }
 }
 

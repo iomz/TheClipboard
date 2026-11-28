@@ -36,8 +36,9 @@ public final class PickerWindowController: NSObject, NSWindowDelegate, NSTableVi
     private static let badgeViewTag = 0x434842
     private let history: ClipboardLibrary
     private let capture: PasteboardCapture
-    private let onFeedback: (String) -> Void
+    private let onFeedback: (UserFeedback) -> Void
     private let onOpenHistoryManager: () -> Void
+    private let onPastePermissionNeeded: () -> Void
     let panel: NSPanel
     private let searchField = NSSearchField()
     private let tableView = NSTableView()
@@ -67,11 +68,18 @@ public final class PickerWindowController: NSObject, NSWindowDelegate, NSTableVi
 
     public var latestExternalApplication: NSRunningApplication? { lastExternalApplication }
 
-    public init(history: ClipboardLibrary, capture: PasteboardCapture, onOpenHistoryManager: @escaping () -> Void = {}, onFeedback: @escaping (String) -> Void) {
+    public init(
+        history: ClipboardLibrary,
+        capture: PasteboardCapture,
+        onOpenHistoryManager: @escaping () -> Void = {},
+        onPastePermissionNeeded: @escaping () -> Void = {},
+        onFeedback: @escaping (UserFeedback) -> Void
+    ) {
         self.history = history
         self.capture = capture
         self.onFeedback = onFeedback
         self.onOpenHistoryManager = onOpenHistoryManager
+        self.onPastePermissionNeeded = onPastePermissionNeeded
         self.panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 500, height: 520),
             styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: true
@@ -429,7 +437,7 @@ public final class PickerWindowController: NSObject, NSWindowDelegate, NSTableVi
         Self.pasteLogger.info("paste activation started plainTextOnly=\(plainTextOnly, privacy: .public) selectedIndex=\(selectedIndex, privacy: .public)")
         guard capture.restore(entry, plainTextOnly: plainTextOnly) else {
             Self.pasteLogger.error("paste restore failed")
-            onFeedback("Could not restore clipboard representation")
+            onFeedback(.failure("Could not restore clipboard representation"))
             dismiss()
             return
         }
@@ -438,13 +446,14 @@ public final class PickerWindowController: NSObject, NSWindowDelegate, NSTableVi
         guard let destination, !destination.isTerminated else {
             dismiss()
             Self.pasteLogger.error("paste aborted: captured destination missing or terminated")
-            onFeedback("Clipboard restored. Paste manually with ⌘V.")
+            onFeedback(.failure("Clipboard restored. Paste manually with ⌘V."))
             return
         }
         guard ensurePasteAccess() else {
             dismiss()
             Self.pasteLogger.error("paste aborted: event-synthesizing access unavailable; clipboard remains restored")
-            onFeedback("Clipboard restored. Enable The Clipboard in System Settings › Privacy & Security › Accessibility, then try again.")
+            onFeedback(.failure("Clipboard restored. Allow The Clipboard in \(PastePermission.settingsLocation()), then try again."))
+            onPastePermissionNeeded()
             return
         }
         dismiss()
@@ -454,7 +463,7 @@ public final class PickerWindowController: NSObject, NSWindowDelegate, NSTableVi
         Self.pasteLogger.info("destination activation pid=\(targetPID, privacy: .public) alreadyFrontmost=\(wasAlreadyFrontmost, privacy: .public) requestAccepted=\(activationRequested, privacy: .public)")
         guard activationRequested else {
             Self.pasteLogger.error("paste aborted: destination activation request rejected")
-            onFeedback("Clipboard restored. Destination did not activate; paste manually with ⌘V.")
+            onFeedback(.failure("Clipboard restored. Destination did not activate; paste manually with ⌘V."))
             return
         }
         waitForDestinationAndPost(destination, entryID: entry.id, attemptsRemaining: 60)
@@ -464,14 +473,14 @@ public final class PickerWindowController: NSObject, NSWindowDelegate, NSTableVi
         let targetPID = destination.processIdentifier
         guard !destination.isTerminated else {
             Self.pasteLogger.error("paste aborted: destination terminated during focus handoff")
-            onFeedback("Clipboard restored. Paste manually with ⌘V.")
+            onFeedback(.failure("Clipboard restored. Paste manually with ⌘V."))
             return
         }
         let observedPID = frontmostPID()
         guard observedPID == targetPID else {
             guard attemptsRemaining > 0 else {
                 Self.pasteLogger.error("paste aborted: destination did not become frontmost; observedPID=\(observedPID ?? 0, privacy: .public)")
-                onFeedback("Clipboard restored. Destination did not activate; paste manually with ⌘V.")
+                onFeedback(.failure("Clipboard restored. Destination did not activate; paste manually with ⌘V."))
                 return
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { [weak self] in
@@ -482,12 +491,12 @@ public final class PickerWindowController: NSObject, NSWindowDelegate, NSTableVi
         Self.pasteLogger.info("destination frontmost verified pid=\(targetPID, privacy: .public)")
         guard postPaste(targetPID) else {
             Self.pasteLogger.error("paste event creation failed targetPID=\(targetPID, privacy: .public)")
-            onFeedback("Clipboard restored. Paste manually with ⌘V.")
+            onFeedback(.failure("Clipboard restored. Paste manually with ⌘V."))
             return
         }
         Self.pasteLogger.info("paste event pair dispatched targetPID=\(targetPID, privacy: .public)")
         do { try history.recordReuse(of: entryID) }
-        catch { onFeedback("Paste dispatched, but could not save history order") }
+        catch { onFeedback(.failure("Paste dispatched, but could not save history order")) }
     }
 
     private func dismiss(restoreDestination: Bool = false) {
