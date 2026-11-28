@@ -73,11 +73,24 @@ public final class HistoryManagerWindowController: NSWindowController, NSWindowD
     }
 
     public func showManager(focusSearch: Bool = false) {
+        let opening = window?.isVisible != true
         onWindowVisibilityChanged(true)
+        if opening { resetToTop() }
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         if focusSearch { window?.makeFirstResponder(searchField) }
+    }
+
+    /// Each opening starts at the newest clip. A selection kept from an earlier
+    /// opening drifts down as new clips arrive, leaving the list mid-scroll.
+    /// Search text and All/Favorites scope are kept.
+    @objc private func resetToTop() {
+        selectedEntryID = nil
+        rowAfterDeletion = nil
+        reloadEntries()
+        window?.contentView?.layoutSubtreeIfNeeded()
+        if !entries.isEmpty { tableView.scrollRowToVisible(0) }
     }
 
     public func windowWillClose(_ notification: Notification) {
