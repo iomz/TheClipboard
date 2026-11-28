@@ -122,8 +122,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             configureMainMenu()
             picker = PickerWindowController(history: history, capture: capture, onOpenHistoryManager: { [weak self] in
                 self?.historyManager.showManager(focusSearch: true)
-            }, onPastePermissionNeeded: { [weak self] in
-                self?.showPastePermissionAlert()
+            }, onPastePermissionNeeded: { [weak self] destination in
+                self?.showPastePermissionAlert(returningTo: destination)
             }) { [weak self] feedback in
                 self?.showFeedback(feedback)
             }
@@ -211,7 +211,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         PastePermission.openSettings()
     }
 
-    private func showPastePermissionAlert() {
+    /// "Not Now" returns focus to the captured destination so the restored
+    /// clipboard can be pasted manually with Command-V.
+    private func showPastePermissionAlert(returningTo destination: NSRunningApplication) {
         guard !isShowingPastePermissionAlert else { return }
         isShowingPastePermissionAlert = true
         defer { isShowingPastePermissionAlert = false }
@@ -224,6 +226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         alert.addButton(withTitle: "Not Now")
         if alert.runModal() == .alertFirstButtonReturn {
             PastePermission.openSettings()
+        } else if !destination.isTerminated {
+            _ = destination.activate(options: [])
         }
     }
 
@@ -321,7 +325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         capture.noteOwnWrite()
         guard PasteCommand.ensureEventPostingAccess() else {
             showFeedback(.failure("Plain text restored. Allow The Clipboard in \(PastePermission.settingsLocation()), then try again."))
-            showPastePermissionAlert()
+            showPastePermissionAlert(returningTo: destination)
             return
         }
 

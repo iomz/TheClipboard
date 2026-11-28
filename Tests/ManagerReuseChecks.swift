@@ -160,8 +160,10 @@ private final class FailingStore: ClipboardEntryStore {
 
         var pickerFeedback: [UserFeedback] = []
         var permissionPrompts = 0
+        var permissionDestinations: [pid_t] = []
         let picker = PickerWindowController(history: history, capture: capture, onPastePermissionNeeded: {
             permissionPrompts += 1
+            permissionDestinations.append($0.processIdentifier)
         }, onFeedback: { pickerFeedback.append($0) })
         let pickerViews = descendants(picker.panel.contentView!)
         let pickerTable = pickerViews.compactMap { $0 as? NSTableView }.first!
@@ -208,6 +210,7 @@ private final class FailingStore: ClipboardEntryStore {
         // Access denial asks for the permission dialog once, reports a failure
         // naming the current Settings pane, and never activates or posts.
         precondition(permissionPrompts == 1 && pickerFeedback.count == feedbackBeforeDenial + 1)
+        precondition(permissionDestinations == [destination.processIdentifier], "Permission prompt lost captured destination")
         precondition(pickerFeedback.last!.kind == .failure && pickerFeedback.last!.message.contains(PastePermission.settingsLocation()))
         picker.ensurePasteAccess = { true }
         picker.destinationApplication = destination

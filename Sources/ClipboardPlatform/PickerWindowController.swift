@@ -38,7 +38,7 @@ public final class PickerWindowController: NSObject, NSWindowDelegate, NSTableVi
     private let capture: PasteboardCapture
     private let onFeedback: (UserFeedback) -> Void
     private let onOpenHistoryManager: () -> Void
-    private let onPastePermissionNeeded: () -> Void
+    private let onPastePermissionNeeded: (NSRunningApplication) -> Void
     let panel: NSPanel
     private let searchField = NSSearchField()
     private let tableView = NSTableView()
@@ -72,7 +72,7 @@ public final class PickerWindowController: NSObject, NSWindowDelegate, NSTableVi
         history: ClipboardLibrary,
         capture: PasteboardCapture,
         onOpenHistoryManager: @escaping () -> Void = {},
-        onPastePermissionNeeded: @escaping () -> Void = {},
+        onPastePermissionNeeded: @escaping (NSRunningApplication) -> Void = { _ in },
         onFeedback: @escaping (UserFeedback) -> Void
     ) {
         self.history = history
@@ -453,7 +453,7 @@ public final class PickerWindowController: NSObject, NSWindowDelegate, NSTableVi
             dismiss()
             Self.pasteLogger.error("paste aborted: event-synthesizing access unavailable; clipboard remains restored")
             onFeedback(.failure("Clipboard restored. Allow The Clipboard in \(PastePermission.settingsLocation()), then try again."))
-            onPastePermissionNeeded()
+            onPastePermissionNeeded(destination)
             return
         }
         dismiss()
