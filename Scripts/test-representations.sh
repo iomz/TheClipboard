@@ -14,6 +14,7 @@ swiftc -emit-module -emit-library -enable-testing -module-name ClipboardPlatform
   Sources/ClipboardPlatform/PasteboardCapture.swift \
   Sources/ClipboardPlatform/ClipboardEntryPreview.swift \
   Sources/ClipboardPlatform/GlobalHotkey.swift \
+  Sources/ClipboardPlatform/PastePermission.swift \
   Sources/ClipboardPlatform/PickerWindowController.swift \
   Sources/ClipboardPlatform/HistoryManagerWindowController.swift \
   -emit-module-path build/tests/ClipboardPlatform.swiftmodule \

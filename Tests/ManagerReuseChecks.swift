@@ -36,7 +36,7 @@ private final class FailingStore: ClipboardEntryStore {
             try history.capture(entry, at: entry.lastCapturedAt)
             fixtures.append(entry)
         }
-        var feedback: [String] = []
+        var feedback: [UserFeedback] = []
         let manager = HistoryManagerWindowController(history: history, capture: capture, onFeedback: { feedback.append($0) }, onWindowVisibilityChanged: { _ in })
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let content = manager.window!.contentView!
@@ -155,9 +155,16 @@ private final class FailingStore: ClipboardEntryStore {
         precondition(board.string(forType: .string) == fixtures[2].plainText)
         precondition(board.data(forType: .html) == nil, "Plain copy restored rich representation")
         precondition(history.allEntries()[0].pasteboardItems == fixtures[2].pasteboardItems, "Plain copy destroyed stored HTML")
+        precondition(feedback.contains(.success("Copied to clipboard")), "Manager copy feedback not reported as success")
+        precondition(feedback.allSatisfy { $0.kind == .failure || $0.message == "Copied to clipboard" }, "Manager failure reported as success")
 
-        var pickerFeedback: [String] = []
-        let picker = PickerWindowController(history: history, capture: capture, onFeedback: { pickerFeedback.append($0) })
+        var pickerFeedback: [UserFeedback] = []
+        var permissionPrompts = 0
+        var permissionDestinations: [pid_t] = []
+        let picker = PickerWindowController(history: history, capture: capture, onPastePermissionNeeded: {
+            permissionPrompts += 1
+            permissionDestinations.append($0.processIdentifier)
+        }, onFeedback: { pickerFeedback.append($0) })
         let pickerViews = descendants(picker.panel.contentView!)
         let pickerTable = pickerViews.compactMap { $0 as? NSTableView }.first!
         let pickerSearch = pickerViews.compactMap { $0 as? NSSearchField }.first!
@@ -184,6 +191,7 @@ private final class FailingStore: ClipboardEntryStore {
         picker.destinationApplication = destination
         picker.activate(plainTextOnly: true)
         precondition(posted == 2 && history.allEntries()[0].lastUsedAt! > usedOnce)
+        precondition(pickerFeedback.isEmpty && permissionPrompts == 0, "Successful paste reported failure or permission prompt")
         precondition(history.allEntries().count == fixtures.count)
 
         // Restore failure, missing destination, access denial, rejected
@@ -197,7 +205,13 @@ private final class FailingStore: ClipboardEntryStore {
         picker.activate(plainTextOnly: false)
         picker.destinationApplication = destination
         picker.ensurePasteAccess = { false }
+        let feedbackBeforeDenial = pickerFeedback.count
         picker.activate(plainTextOnly: false)
+        // Access denial asks for the permission dialog once, reports a failure
+        // naming the current Settings pane, and never activates or posts.
+        precondition(permissionPrompts == 1 && pickerFeedback.count == feedbackBeforeDenial + 1)
+        precondition(permissionDestinations == [destination.processIdentifier], "Permission prompt lost captured destination")
+        precondition(pickerFeedback.last!.kind == .failure && pickerFeedback.last!.message.contains(PastePermission.settingsLocation()))
         picker.ensurePasteAccess = { true }
         picker.destinationApplication = destination
         picker.frontmostPID = { nil }
@@ -209,6 +223,7 @@ private final class FailingStore: ClipboardEntryStore {
         picker.destinationApplication = destination
         picker.activate(plainTextOnly: false)
         precondition(history.allEntries() == beforeFailures && pickerFeedback.count == 6)
+        precondition(pickerFeedback.allSatisfy { $0.kind == .failure } && permissionPrompts == 1, "Paste failure shown as success or extra permission prompt")
         capture.poll()
         precondition(history.allEntries() == beforeFailures, "Failed paste's own clipboard write recaptured")
 
@@ -231,14 +246,14 @@ private final class FailingStore: ClipboardEntryStore {
         failingStore.fails = true
         do { try failureHistory.recordReuse(of: fixtures[0].id); preconditionFailure("Expected storage failure") }
         catch { precondition(failureHistory.allEntries() == beforeStorageFailure) }
-        var failedCopyFeedback: [String] = []
+        var failedCopyFeedback: [UserFeedback] = []
         let failedCopyManager = HistoryManagerWindowController(history: failureHistory, capture: PasteboardCapture(history: failureHistory, pasteboard: board), onFeedback: { failedCopyFeedback.append($0) }, onWindowVisibilityChanged: { _ in })
         let failureViews = descendants(failedCopyManager.window!.contentView!)
         let failureTable = failureViews.compactMap { $0 as? NSTableView }.first!
         failureTable.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         failureViews.compactMap { $0 as? NSButton }.first { $0.title == "Copy" }!.performClick(nil)
         precondition(failureHistory.allEntries() == beforeStorageFailure && failureTable.selectedRow == 1)
-        precondition(failedCopyFeedback == ["Copied to clipboard, but could not save history order"])
+        precondition(failedCopyFeedback == [.failure("Copied to clipboard, but could not save history order")])
         failingStore.fails = false
         try failureHistory.recordReuse(of: fixtures[0].id, at: Date(timeIntervalSince1970: 1))
         let monotonic = failureHistory.allEntries()[0].lastUsedAt!
@@ -253,6 +268,6 @@ private final class FailingStore: ClipboardEntryStore {
         let legacyStore = try FileEntryStore(root: root)
         precondition(legacyStore.loadAll().first { $0.id == fixtures[0].id }!.lastUsedAt == nil)
         precondition(!manager.window!.isVisible && !picker.panel.isVisible)
-        print("Manager/reuse checks passed: stable divider across TXT/RTF/HTML/image, favorites/resizes/drag; equal star spacing; Manager copy/plain and Picker dispatch promotion; repeated reuse, IDs/capture/payload preservation, filters/selection/navigation, relaunch, monitor dedup, six paste failures and storage rollback.")
+        print("Manager/reuse checks passed: stable divider across TXT/RTF/HTML/image, favorites/resizes/drag; equal star spacing; Manager copy/plain and Picker dispatch promotion; repeated reuse, IDs/capture/payload preservation, filters/selection/navigation, relaunch, monitor dedup, six paste failures with failure feedback and one permission prompt, and storage rollback.")
     }
 }

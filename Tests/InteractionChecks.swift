@@ -17,6 +17,24 @@ enum InteractionChecks {
             precondition(!match(key, [.command, .shift], true))
         }
 
+        // Paste permission guidance names the pane each macOS release uses and
+        // falls back to Privacy & Security when the deep link cannot open.
+        func version(_ major: Int, _ minor: Int) -> OperatingSystemVersion {
+            OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: 0)
+        }
+        precondition(PastePermission.paneName(for: version(26, 4)) == "Accessibility")
+        precondition(PastePermission.paneName(for: version(27, 0)) == "Device Control and Data Access")
+        precondition(PastePermission.paneName(for: version(27, 2)) == "Device Control and Data Access")
+        precondition(PastePermission.paneName(for: version(27, 3)) == "Accessibility")
+        precondition(PastePermission.settingsLocation(for: version(27, 2)) == "System Settings › Privacy & Security › Device Control and Data Access")
+        var opened: [URL] = []
+        precondition(PastePermission.openSettings { opened.append($0); return true })
+        precondition(opened == [PastePermission.settingsURL])
+        opened = []
+        precondition(PastePermission.openSettings { opened.append($0); return $0 == PastePermission.fallbackSettingsURL })
+        precondition(opened == [PastePermission.settingsURL, PastePermission.fallbackSettingsURL])
+        precondition(!PastePermission.openSettings { _ in false })
+
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("TheClipboard-interaction-tests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let history = ClipboardLibrary(store: try FileEntryStore(root: root))
@@ -152,6 +170,6 @@ enum InteractionChecks {
         precondition(picker.mode == .favorite && pickerSearch.stringValue.isEmpty && pickerTable.numberOfRows == 1)
         picker.openHistoryManagerFromPicker()
         precondition(!picker.panel.isVisible && board.changeCount == pickerChangeCount)
-        print("Interaction checks passed: picker favorite opening/toggle, search/selection/destination preservation, live filtering and fresh openings without clipboard writes; picker-only Manager shortcut/handoff; favorite button and row star, persistence, SF Symbol, accessibility and selection tint; storage summary; Delete key removal.")
+        print("Interaction checks passed: paste permission pane names and Settings fallback; picker favorite opening/toggle, search/selection/destination preservation, live filtering and fresh openings without clipboard writes; picker-only Manager shortcut/handoff; favorite button and row star, persistence, SF Symbol, accessibility and selection tint; storage summary; Delete key removal.")
     }
 }
