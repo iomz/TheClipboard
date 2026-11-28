@@ -35,7 +35,7 @@ Type in the picker to search. Favorites mode shows only favorited entries. Switc
 
 ## 📦 Download
 
-Requires **macOS 26+ and Apple Silicon**. Download [The Clipboard v0.6.0](https://github.com/iomz/TheClipboard/releases/download/v0.6.0/TheClipboard-0.6.0-arm64.dmg), or browse [Releases](https://github.com/iomz/TheClipboard/releases). To build from source, see the [build instructions](DEVELOPMENT.md).
+Requires **macOS 26+ and Apple Silicon**. Download [The Clipboard v0.7.0](https://github.com/iomz/TheClipboard/releases/download/v0.7.0/TheClipboard-0.7.0-arm64.dmg), or browse [Releases](https://github.com/iomz/TheClipboard/releases). To build from source, see the [build instructions](DEVELOPMENT.md).
 
 🪴 A fresh application identity with its own clips, favorites and settings. No data or preferences are imported from another app. To paste into other apps, allow **The Clipboard** in System Settings › Privacy & Security › Accessibility (Device Control and Data Access on macOS 27.0–27.2). If paste permission is missing, the app offers **Open System Settings**, and the menu bar shows **Allow Automatic Pasting…**.
 
