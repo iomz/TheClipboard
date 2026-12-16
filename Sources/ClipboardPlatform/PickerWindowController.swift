@@ -302,23 +302,36 @@ public final class PickerWindowController: NSObject, NSWindowDelegate, NSTableVi
                 self.reloadBadgeRowsPreservingSelection()
                 return event
             }
-            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            if PickerShortcut.opensHistoryManager(keyCode: event.keyCode, modifiers: modifiers, pickerIsKey: self.panel.isKeyWindow) {
-                self.openHistoryManagerFromPicker()
-                return nil
-            }
-            if modifiers.contains(.control), event.keyCode == 45 { self.moveSelection(1); return nil } // Ctrl-N
-            if modifiers.contains(.control), event.keyCode == 35 { self.moveSelection(-1); return nil } // Ctrl-P
-            switch event.keyCode {
-            case 53: self.dismiss(restoreDestination: true); return nil // Escape
-            case 126: self.moveSelection(-1); return nil
-            case 125: self.moveSelection(1); return nil
-            case 36, 76:
-                if event.modifierFlags.contains(.shift) { self.activatePlainPaste() }
-                else { self.activateRichPaste() }
-                return nil
-            default: return event
-            }
+            return self.handleKeyDown(event)
+        }
+    }
+
+    /// True while an input method (e.g. Japanese) is composing text in the
+    /// search field. Return then confirms the conversion, arrows pick
+    /// candidates and Escape cancels, so the picker must not act on them.
+    var isComposingSearchText: Bool {
+        (panel.firstResponder as? NSTextView)?.hasMarkedText() == true
+    }
+
+    /// Picker key handling for a key-window keyDown. Returns nil when consumed.
+    func handleKeyDown(_ event: NSEvent) -> NSEvent? {
+        if isComposingSearchText { return event }
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if PickerShortcut.opensHistoryManager(keyCode: event.keyCode, modifiers: modifiers, pickerIsKey: panel.isKeyWindow) {
+            openHistoryManagerFromPicker()
+            return nil
+        }
+        if modifiers.contains(.control), event.keyCode == 45 { moveSelection(1); return nil } // Ctrl-N
+        if modifiers.contains(.control), event.keyCode == 35 { moveSelection(-1); return nil } // Ctrl-P
+        switch event.keyCode {
+        case 53: dismiss(restoreDestination: true); return nil // Escape
+        case 126: moveSelection(-1); return nil
+        case 125: moveSelection(1); return nil
+        case 36, 76:
+            if event.modifierFlags.contains(.shift) { activatePlainPaste() }
+            else { activateRichPaste() }
+            return nil
+        default: return event
         }
     }
 
