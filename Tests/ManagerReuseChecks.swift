@@ -192,6 +192,36 @@ private final class FailingStore: ClipboardEntryStore {
         picker.activate(plainTextOnly: true)
         precondition(posted == 2 && history.allEntries()[0].lastUsedAt! > usedOnce)
         precondition(pickerFeedback.isEmpty && permissionPrompts == 0, "Successful paste reported failure or permission prompt")
+
+        // While an input method composes search text, Return confirms the
+        // conversion and arrows/Escape belong to the input method: the picker
+        // must not paste, move or dismiss. After composition Return pastes.
+        func key(_ code: UInt16, _ characters: String) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: picker.panel.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+        }
+        selectPicker(fixtures[1])
+        picker.destinationApplication = destination
+        precondition(picker.panel.makeFirstResponder(pickerSearch))
+        let fieldEditor = picker.panel.firstResponder as! NSTextView
+        let queryBeforeComposition = pickerSearch.stringValue
+        let noReplacement = NSRange(location: NSNotFound, length: 0)
+        fieldEditor.setMarkedText("へんかん", selectedRange: NSRange(location: 4, length: 0), replacementRange: noReplacement)
+        precondition(picker.isComposingSearchText)
+        let postedBeforeComposition = posted
+        let selectedBeforeComposition = pickerTable.selectedRow
+        for event in [key(36, "\r"), key(76, "\u{3}"), key(125, "\u{F701}"), key(126, "\u{F700}"), key(53, "\u{1B}")] {
+            precondition(picker.handleKeyDown(event) === event, "Picker consumed key \(event.keyCode) during IME composition")
+        }
+        precondition(posted == postedBeforeComposition && pickerTable.selectedRow == selectedBeforeComposition)
+        fieldEditor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: noReplacement)
+        fieldEditor.unmarkText()
+        precondition(!picker.isComposingSearchText)
+        // An offscreen field editor does not load the field's text; end editing and
+        // restore the query so Return acts on the same rows.
+        picker.panel.makeFirstResponder(nil)
+        pickerSearch.stringValue = queryBeforeComposition
+        selectPicker(fixtures[1])
+        precondition(picker.handleKeyDown(key(36, "\r")) == nil && posted == postedBeforeComposition + 1, "Return did not paste after composition")
         precondition(history.allEntries().count == fixtures.count)
 
         // Restore failure, missing destination, access denial, rejected
@@ -297,6 +327,6 @@ private final class FailingStore: ClipboardEntryStore {
         precondition(!longManager.window!.isVisible)
 
         precondition(!manager.window!.isVisible && !picker.panel.isVisible)
-        print("Manager/reuse checks passed: stable divider across TXT/RTF/HTML/image, favorites/resizes/drag; equal star spacing; Manager copy/plain and Picker dispatch promotion; repeated reuse, IDs/capture/payload preservation, filters/selection/navigation, top-of-list opening, relaunch, monitor dedup, six paste failures with failure feedback and one permission prompt, and storage rollback.")
+        print("Manager/reuse checks passed: stable divider across TXT/RTF/HTML/image, favorites/resizes/drag; equal star spacing; Manager copy/plain and Picker dispatch promotion; repeated reuse, IDs/capture/payload preservation, filters/selection/navigation, top-of-list opening, relaunch, monitor dedup, input-method composition passthrough, six paste failures with failure feedback and one permission prompt, and storage rollback.")
     }
 }
