@@ -124,6 +124,65 @@ enum InteractionChecks {
         precondition(history.allEntries().isEmpty && table.selectedRow == -1 && storage.stringValue.hasPrefix("0 items · "))
         precondition(!manager.window!.isVisible, "Tests must not activate a Manager window")
 
+
+        // Launch preferences: absent key keeps today's behavior; background never opens the Manager.
+        let suite = "com.iomz.TheClipboard.Test.Launch.\(UUID().uuidString)"
+        let launchDefaults = UserDefaults(suiteName: suite)!
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        launchDefaults.removePersistentDomain(forName: suite)
+        let launchPreferences = LaunchPreferences(defaults: launchDefaults)
+        precondition(launchPreferences.showsManagerAtLaunch)
+        precondition(launchPreferences.showsManager(for: .interactive) && !launchPreferences.showsManager(for: .background))
+        precondition(launchDefaults.object(forKey: LaunchPreferences.showManagerAtLaunchKey) == nil, "Reading must not write the default")
+        launchPreferences.showsManagerAtLaunch = false
+        precondition(!launchPreferences.showsManager(for: .interactive) && !launchPreferences.showsManager(for: .background))
+        precondition(!LaunchPreferences(defaults: UserDefaults(suiteName: suite)!).showsManagerAtLaunch)
+        precondition(LaunchKind(arguments: ["x", "--background"]) == .background && LaunchKind(arguments: ["x"]) == .interactive)
+
+        // Settings window with a fake login item; the real SMAppService is never called.
+        var loginState = LoginItemState.off
+        var loginFailure: Error?
+        var systemSettingsOpened = 0
+        let fakeLogin = LoginItem(state: { loginState }, setEnabled: { enabled in
+            if let loginFailure { throw loginFailure }
+            loginState = enabled ? .on : .off
+        }, openSystemSettings: { systemSettingsOpened += 1 })
+        var settingsVisibility: [Bool] = []
+        let settings = SettingsWindowController(preferences: launchPreferences, loginItem: fakeLogin, onWindowVisibilityChanged: { settingsVisibility.append($0) })
+        let settingsViews = descendants(settings.window!.contentView!)
+        let startupBox = settingsViews.compactMap { $0 as? NSButton }.first { $0.title == "Open History Manager when The Clipboard starts" }!
+        let loginBox = settingsViews.compactMap { $0 as? NSButton }.first { $0.title == "Launch The Clipboard at login" }!
+        let loginItemsButton = settingsViews.compactMap { $0 as? NSButton }.first { $0.title == "Open Login Items…" }!
+        let approvalLabel = settingsViews.compactMap { $0 as? NSTextField }.first { $0.stringValue.hasPrefix("Allow The Clipboard in System Settings") }!
+        let errorLabel = settingsViews.compactMap { $0 as? NSTextField }.first { $0.stringValue.isEmpty || $0.stringValue.contains("fixture login failure") }!
+        precondition(settingsViews.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "To hide the menu bar icon, use System Settings › Menu Bar." })
+        precondition(startupBox.state == .off && loginBox.state == .off && approvalLabel.isHidden && loginItemsButton.isHidden && errorLabel.isHidden)
+        startupBox.performClick(nil)
+        precondition(launchPreferences.showsManagerAtLaunch && startupBox.state == .on)
+        loginBox.performClick(nil)
+        precondition(loginState == .on && loginBox.state == .on && errorLabel.isHidden)
+        struct FixtureFailure: LocalizedError { var errorDescription: String? { "fixture login failure" } }
+        loginFailure = FixtureFailure()
+        loginBox.performClick(nil)
+        precondition(loginState == .on && loginBox.state == .on, "Failed unregister must leave checkbox matching state")
+        precondition(!errorLabel.isHidden && errorLabel.stringValue == "fixture login failure")
+        loginFailure = nil
+        loginState = .needsApproval
+        settings.showSettings()
+        precondition(settingsVisibility == [true] && settings.window!.isVisible)
+        precondition(settings.window!.collectionBehavior.contains(.moveToActiveSpace), "Settings must open on the current Space")
+        precondition(!approvalLabel.isHidden && !loginItemsButton.isHidden && errorLabel.isHidden)
+        let approvalHeight = settings.window!.contentView!.frame.height
+        loginItemsButton.performClick(nil)
+        precondition(systemSettingsOpened == 1)
+        loginState = .off
+        settings.showSettings()
+        precondition(loginBox.state == .off && approvalLabel.isHidden && loginItemsButton.isHidden)
+        precondition(settings.window!.contentView!.frame.height < approvalHeight, "Settings window did not shrink when the approval label hid")
+        precondition(abs(settings.window!.contentView!.frame.height - settings.window!.contentView!.fittingSize.height) < 0.5, "Settings window leaves empty space")
+        settings.window!.close()
+        precondition(settingsVisibility.last == false && !settings.window!.isVisible)
+
         // Exercise the same entry point used by the global favorite hotkey.
         try history.capture(entry)
         try history.capture(second)
@@ -170,6 +229,6 @@ enum InteractionChecks {
         precondition(picker.mode == .favorite && pickerSearch.stringValue.isEmpty && pickerTable.numberOfRows == 1)
         picker.openHistoryManagerFromPicker()
         precondition(!picker.panel.isVisible && board.changeCount == pickerChangeCount)
-        print("Interaction checks passed: paste permission pane names and Settings fallback; picker favorite opening/toggle, search/selection/destination preservation, live filtering and fresh openings without clipboard writes; picker-only Manager shortcut/handoff; favorite button and row star, persistence, SF Symbol, accessibility and selection tint; storage summary; Delete key removal.")
+        print("Interaction checks passed: paste permission pane names and Settings fallback; picker favorite opening/toggle, search/selection/destination preservation, live filtering and fresh openings without clipboard writes; picker-only Manager shortcut/handoff; favorite button and row star, persistence, SF Symbol, accessibility and selection tint; storage summary; Delete key removal; launch preferences, launch kind and Settings window controls.")
     }
 }
