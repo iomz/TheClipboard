@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var capture: PasteboardCapture!
     private var picker: PickerWindowController!
     private var historyManager: HistoryManagerWindowController!
+    private var settings: SettingsWindowController!
+    private var visibleWindows = Set<String>()
     private var pickerHotkey: GlobalHotkey?
     private var favoritePickerHotkey: GlobalHotkey?
     private var plainTextPasteHotkey: GlobalHotkey?
@@ -85,6 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             && about?.target === self
             && about?.action == #selector(showAbout)
             && statusItem.menu?.items.contains { $0.action == #selector(showAbout) && $0.target === self } == true
+            && menus.allSatisfy { $0?.items.contains { $0.title == "Settings…" && $0.action == #selector(openSettings) && $0.target === self } == true }
+            && NSApp.mainMenu?.items.first?.submenu?.items.contains { $0.title == "Settings…" && $0.keyEquivalent == "," } == true
             && information.version == Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
             && information.build == Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
             && updaterController.updater.automaticallyChecksForUpdates == UserDefaults.standard.bool(forKey: "SUEnableAutomaticChecks")
@@ -131,7 +135,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             historyManager = HistoryManagerWindowController(history: history, capture: capture) { [weak self] feedback in
                 self?.showFeedback(feedback)
             } onWindowVisibilityChanged: { [weak self] managerIsOpen in
-                self?.setManagerActivationPolicy(managerIsOpen)
+                self?.setWindow("manager", visible: managerIsOpen)
+            }
+            settings = SettingsWindowController(preferences: LaunchPreferences(), loginItem: .mainApp) { [weak self] settingsIsOpen in
+                self?.setWindow("settings", visible: settingsIsOpen)
             }
             pickerHotkey = GlobalHotkey(id: 1, keyCode: UInt32(kVK_ANSI_V), modifiers: UInt32(cmdKey | optionKey)) { [weak self] in
                 self?.picker.show()
@@ -149,9 +156,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 statusItem.button?.toolTip = "The Clipboard · Use menu to open (shortcut unavailable)"
             }
 
-            // Explicit launches open the Manager. Background/login launchers can
-            // pass --background to start capture without presenting a window.
-            if !ProcessInfo.processInfo.arguments.contains("--background") {
+            // Launches open the Manager unless Settings turned that off. A
+            // --background launch starts capture without presenting a window.
+            if LaunchPreferences().showsManager(for: LaunchKind(arguments: ProcessInfo.processInfo.arguments)) {
                 historyManager.showManager()
             }
             iconController.scheduleReapplication()
@@ -195,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         menu.addItem(NSMenuItem(title: "Clipboard Representation Report…", action: #selector(showClipboardReport), keyEquivalent: ""))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "About The Clipboard", action: #selector(showAbout), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Quit The Clipboard", action: #selector(quit), keyEquivalent: "q"))
         menu.items.forEach { $0.target = self }
         menu.insertItem(updateMenuItem(), at: menu.items.count - 1)
@@ -240,6 +248,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let about = NSMenuItem(title: "About The Clipboard", action: #selector(showAbout), keyEquivalent: "")
         about.target = self
         appMenu.addItem(about)
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
         appMenu.addItem(updateMenuItem())
         appMenu.addItem(automaticChecksMenuItem())
         appMenu.addItem(.separator())
@@ -312,6 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    @objc private func openSettings() { settings.showSettings() }
     @objc private func openPicker() { picker.show() }
     @objc private func openFavoritePicker() { picker.show(mode: .favorite) }
     @objc private func openHistoryManager() { historyManager.showManager() }
@@ -383,8 +395,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         alert.runModal()
     }
 
-    private func setManagerActivationPolicy(_ managerIsOpen: Bool) {
-        let policy: NSApplication.ActivationPolicy = managerIsOpen ? .regular : .accessory
+    private func setWindow(_ name: String, visible: Bool) {
+        if visible { visibleWindows.insert(name) } else { visibleWindows.remove(name) }
+        let policy: NSApplication.ActivationPolicy = visibleWindows.isEmpty ? .accessory : .regular
         guard NSApp.activationPolicy() != policy else { return }
         _ = NSApp.setActivationPolicy(policy)
         iconController?.scheduleReapplication()
